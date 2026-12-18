@@ -29,6 +29,20 @@ export function projectFile(root: string, relative: string): string {
   return file;
 }
 
+export function localFile(filePath: string, label: string): string {
+  if (typeof filePath !== 'string' || !filePath.trim() || filePath.includes('\0')) throw Error(`${label}路径不能为空`);
+  const resolved = path.resolve(filePath.trim());
+  let canonical: string;
+  try { canonical = fs.realpathSync(resolved); }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') throw Error(`${label}文件不存在：${resolved}`);
+    throw e;
+  }
+  if (!fs.statSync(canonical).isFile()) throw Error(`${label}路径不是普通文件：${resolved}`);
+  return canonical;
+}
+
 export function atomicJSON(file: string, value: unknown): void {
   const tmp = `${file}.${randomUUID()}.tmp`;
   try {
@@ -42,6 +56,19 @@ export function writeProjectJSON(root: string, relative: string, value: unknown)
   const name = parts.pop()!;
   const parent = parts.length ? childDirectory(root, parts.join('/')) : fs.realpathSync(root);
   atomicJSON(path.join(parent, name), value);
+}
+
+export function writeDataJSON(dataDir: string, name: string, value: unknown): void {
+  if (!name || name === '.' || name === '..' || /[/\\:\x00]/.test(name)) throw Error('数据文件名无效');
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  const canonical = fs.realpathSync(dataDir);
+  const target = path.join(canonical, name);
+  try {
+    if (fs.lstatSync(target).isSymbolicLink()) throw Error('数据文件不能是符号链接');
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
+  }
+  atomicJSON(target, value);
 }
 
 export function readSmallJSON(file: string): unknown {

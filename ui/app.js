@@ -27,7 +27,10 @@ function buttons() {
   if (account?.avatar) $('avatar').src = account.avatar;
 }
 async function read(file) {
-  try { return JSON.parse((await onset.read(`production/douyin/${file}.json`)).text); } catch { return null; }
+  try {
+    const res = await onset.read(`production/douyin/${file}.json`);
+    return typeof res?.text === 'string' ? JSON.parse(res.text) : null;
+  } catch { return null; }
 }
 async function refresh() {
   if (running && Date.now() > deadline) {
@@ -66,7 +69,7 @@ $('refresh').onclick = () => { if (!running) void loadAccounts().then(refresh); 
 $('login').onclick = () => run('login');
 $('open').onclick = () => run('open_account', { account: $('accounts').value });
 $('prepare').onclick = () => run('prepare', { account: $('accounts').value });
-$('again').onclick = () => { $('again').hidden = true; run('prepare', { account: $('accounts').value, again: '1' }); };
+$('again').onclick = () => { $('again').hidden = true; run('prepare', { account: $('accounts').value, again: true }); };
 // 项目或任务有变化（例如在设置里登录了新账号）：重读；自己读列表引起的那一下跳过。
 onset.onRefresh(() => { if (!running && Date.now() - listedAt > 3000) void loadAccounts().then(refresh); else void refresh(); });
 onset.ready.then(loadAccounts).then(refresh).catch(err => status(err.message, true));

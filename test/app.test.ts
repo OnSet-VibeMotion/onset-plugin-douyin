@@ -197,9 +197,12 @@ it('成片已经发过时不算失败，状态写成 already_published；「仍�
   expect(result).toMatchObject({ status: 'already_published', message: expect.stringContaining('已经发到这个抖音账号了') });
   expect(JSON.parse(fs.readFileSync(path.join(request.project_root, 'production/douyin/state.json'), 'utf8')).status).toBe('already_published');
   expect(deps.prepare.mock.calls[0][3]).toMatchObject({ again: false });
-  request.params = { account: account.id, again: '1' };
+  request.params = { account: account.id, again: true };
   await runOperation('prepare', request, () => {}, deps);
   expect(deps.prepare.mock.calls[1][3]).toMatchObject({ again: true });
+  request.params = { account: account.id, again: '1' };
+  await runOperation('prepare', request, () => {}, deps);
+  expect(deps.prepare.mock.calls[2][3]).toMatchObject({ again: true });
 });
 it('封面等操作失败时保留窗口并写失败状态，不冒充已填写', async () => {
   const { request, account, deps, disconnect } = setup(); request.params = { account: account.id };
@@ -214,16 +217,52 @@ it('先校验素材，再开浏览器，错误时不会上传', async () => {
   await expect(runOperation('prepare', request, () => {}, deps)).rejects.toThrow('成片已变动');
   expect(deps.open).not.toHaveBeenCalled();
 });
-it('没打开项目时账号操作不写任何项目；上传仍要项目', async () => {
+it('没打开项目且未传 video 时账号操作不写任何项目；上传给出明确提示', async () => {
   const { request, deps, account, state } = setup();
   state.mockResolvedValue({ open: true, visible: false });
   const project = request.project_root;
   request.project_root = '';
   request.params = { account: account.id };
   await runOperation('open_account', request, () => {}, deps);
-  await expect(runOperation('prepare', request, () => {}, deps)).rejects.toThrow('要在项目里进行');
+  await expect(runOperation('prepare', request, () => {}, deps)).rejects.toThrow('请先打开片场项目，或直接传入视频路径（video）进行独立上传');
   expect(fs.readdirSync(project)).toEqual([]);
   expect(deps.draft).not.toHaveBeenCalled();
+});
+it('无项目直传：传 video 时不依赖 project_root，状态写入 data_dir/standalone-state.json', async () => {
+  const { request, deps, account, disconnect } = setup();
+  const project = request.project_root;
+  const mediaDir = temp();
+  const video = path.join(mediaDir, 'solo.mp4');
+  const cover = path.join(mediaDir, 'solo.png');
+  fs.writeFileSync(video, 'solo-video-content');
+  fs.writeFileSync(cover, 'solo-cover-content');
+  request.project_root = '';
+  request.params = { account: account.id, video, cover, title: '独立抖音视频', content: '无项目直传简介', tags: 'AI,效率', again: true };
+  const result = await runOperation('prepare', request, () => {}, deps);
+  expect(result).toMatchObject({ status: 'ready_to_publish', video_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
+  expect(disconnect).toHaveBeenCalledOnce();
+  expect(deps.draft).not.toHaveBeenCalled();
+  expect(deps.prepare).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ title: '独立抖音视频', content: '无项目直传简介', tags: ['AI', '效率'], video: fs.realpathSync(video), covers: { '3:4': fs.realpathSync(cover) } }),
+    expect.any(Function),
+    expect.objectContaining({ again: true }),
+  );
+  expect(fs.readdirSync(project)).toEqual([]);
+  const standalone = JSON.parse(fs.readFileSync(path.join(request.data_dir, 'standalone-state.json'), 'utf8'));
+  expect(standalone).toMatchObject({ status: 'ready_to_publish', mode: 'projectless', operation: 'prepare', account: { id: account.id, name: account.name }, video_sha256: result.video_sha256 });
+});
+it('无项目直传失败时记录 error 到 standalone-state.json，不崩溃也不写项目目录', async () => {
+  const { request, deps, account } = setup();
+  const mediaDir = temp();
+  const video = path.join(mediaDir, 'solo.mp4');
+  fs.writeFileSync(video, 'solo-video');
+  request.project_root = '';
+  request.params = { account: account.id, video, title: '失败测试' };
+  deps.prepare.mockRejectedValueOnce(Error('独立上传失败'));
+  await expect(runOperation('prepare', request, () => {}, deps)).rejects.toThrow('独立上传失败');
+  const standalone = JSON.parse(fs.readFileSync(path.join(request.data_dir, 'standalone-state.json'), 'utf8'));
+  expect(standalone).toMatchObject({ status: 'error', message: '独立上传失败', mode: 'projectless' });
 });
 it('打开指定账号，只打开页面，不读取项目视频', async () => {
   const { request, account, deps, state } = setup(); request.params = { account: account.id };
@@ -236,8 +275,11 @@ it('拒绝不合法协议输入、未知操作和自动发布要求', async () =
     { project_root: '/tmp', data_dir: '/tmp', params: { auto_publish: true } },
     { project_root: '/tmp', data_dir: '/tmp', params: { name: '手填的备注' } },
     { project_root: '/tmp', data_dir: '/tmp', params: { account: 3 } },
+    { project_root: '/tmp', data_dir: '/tmp', params: { again: 123 } },
+    { project_root: '/tmp', data_dir: '/tmp', params: { content: 'bad\0text' } },
     { project_root: '/tmp', data_dir: '/tmp', browser: { endpoint: 'https://remote.example/', token: 'secret' } },
   ]) expect(() => validateRequest(input)).toThrow();
+  expect(validateRequest({ project_root: '', data_dir: '/tmp', params: { account: 'a1', again: true, video: '/v.mp4', cover: '/c.png', title: '标题', content: '字'.repeat(800), tags: 'AI,视频' } }).params.again).toBe(true);
   const { request, deps } = setup();
   await expect(runOperation('publish', request, () => {}, deps)).rejects.toThrow('操作');
   expect(deps.open).not.toHaveBeenCalled();
