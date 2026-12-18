@@ -1,5 +1,5 @@
 import { runOperation, validateRequest, type Request } from './app';
-import { writeProjectJSON } from './files';
+import { writeDataJSON, writeProjectJSON } from './files';
 
 let request: Request | undefined;
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => {
@@ -9,6 +9,9 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.once(signal, () => 
       writeProjectJSON(request.project_root, 'production/douyin/latest.json', result);
       if (process.argv[2] === 'prepare') writeProjectJSON(request.project_root, 'production/douyin/state.json', result);
     } catch {}
+  } else if (request?.data_dir && process.argv[2] === 'prepare') {
+    const result = { status: 'interrupted', message: '操作已取消，抖音窗口仍保留，请自行检查', mode: 'projectless', operation: 'prepare', updated_at: new Date().toISOString() };
+    try { writeDataJSON(request.data_dir, 'standalone-state.json', result); } catch {}
   }
   process.exit(130);
 });

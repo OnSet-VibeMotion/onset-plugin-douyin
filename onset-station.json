@@ -129,6 +129,7 @@
       "name": "prepare",
       "summary": "上传视频和封面并填写抖音文案（不提交发布）",
       "trigger": "user",
+      "project": false,
       "form": false,
       "command": [
         "{node}",
@@ -142,8 +143,28 @@
           "required": true
         },
         "again": {
+          "type": "boolean",
+          "description": "这个成片已经发过也照样上传"
+        },
+        "video": {
           "type": "string",
-          "description": "这个成片已经发过也照样上传（填 1）"
+          "description": "独立上传时的本地视频文件路径（不依赖项目）"
+        },
+        "cover": {
+          "type": "string",
+          "description": "可选：独立上传时的本地封面图片路径"
+        },
+        "title": {
+          "type": "string",
+          "description": "可选：视频标题（最多 30 字，未填时默认使用视频文件名）"
+        },
+        "content": {
+          "type": "string",
+          "description": "可选：视频简介"
+        },
+        "tags": {
+          "type": "string",
+          "description": "可选：话题标签（逗号分隔，最多 10 个）"
         }
       }
     }
